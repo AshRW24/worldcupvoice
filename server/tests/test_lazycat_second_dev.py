@@ -6,6 +6,9 @@ from app.lazycat_packaging import (
     _load_fixture,
     deploy_param_ids,
     fixtures_contain_no_real_secrets,
+    load_project_deploy_params,
+    load_project_manifest,
+    load_project_package,
     manifest_inject_ids,
     package_permissions,
 )
@@ -48,3 +51,22 @@ def test_build_reference_lists_images():
 
 def test_fixtures_contain_no_real_secrets():
     assert fixtures_contain_no_real_secrets() == []
+
+
+def test_root_manifest_matches_contract():
+    data = load_project_manifest()
+    ids = manifest_inject_ids(data)
+    assert "netdisk-file-picker" in ids
+    assert "passwordless-entry" in ids
+    services = data.get("services") or {}
+    assert "web" in services and "agent" in services
+
+
+def test_root_package_matches_contract():
+    data = load_project_package()
+    assert REQUIRED_PACKAGE_PERMISSIONS <= package_permissions(data)
+
+
+def test_root_deploy_params_matches_contract():
+    data = load_project_deploy_params()
+    assert REQUIRED_DEPLOY_PARAM_IDS <= deploy_param_ids(data)

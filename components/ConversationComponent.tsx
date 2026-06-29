@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { toast } from 'sonner';
 import {
   useRTCClient,
@@ -37,6 +37,8 @@ import {
   type QuickstartAgentMetric,
 } from './QuickstartPipelineMetrics';
 import { QuickstartTranscriptPanel } from './QuickstartTranscriptPanel';
+import { NetdiskVideoPicker } from './NetdiskVideoPicker';
+import type { Mp4FeedPublisher } from '@/lib/agora/publish-mp4-feed';
 import { Button } from '@/components/ui/button';
 import {
   Select,
@@ -363,6 +365,14 @@ export default function ConversationComponent({
   const [connectionIssues, setConnectionIssues] = useState<ConnectionIssue[]>(
     [],
   );
+  const feedPublisherRef = useRef<Mp4FeedPublisher | null>(null);
+
+  useEffect(() => {
+    return () => {
+      void feedPublisherRef.current?.stop();
+      feedPublisherRef.current = null;
+    };
+  }, []);
 
   const mediaUser = useMemo(
     () => remoteUsers.find((user) => user.uid.toString() === mediaUID),
@@ -658,9 +668,8 @@ export default function ConversationComponent({
   const handleStartAi = useCallback(async () => {
     if (activeAgent || isAiStarting) return;
     if (!isMediaFeedConnected) {
-      toast.warning('No live video feed yet', {
-        description:
-          'Start the match stream into the channel first, then turn on the AI commentator.',
+      toast.warning('尚无比赛画面', {
+        description: '请先从网盘选择录像并完成推流，再开启 AI 解说。',
       });
       return;
     }
@@ -919,13 +928,24 @@ export default function ConversationComponent({
                   <RemoteUser user={mediaUser} />
                 </div>
               ) : (
-                <div className="w-full max-w-2xl px-6 text-center">
+                <div className="flex w-full max-w-2xl flex-col items-center gap-4 px-6 text-center">
                   <p className="text-sm font-semibold text-white">
-                    Waiting for the live video feed
+                    等待比赛画面
                   </p>
-                  <p className="mt-2 text-xs leading-5 text-white/55">
-                    Channel {agoraData.channel} · Feed UID {mediaUID}
+                  <p className="text-xs leading-5 text-white/55">
+                    频道 {agoraData.channel} · 推流 UID {mediaUID}
                   </p>
+                  <NetdiskVideoPicker
+                    channel={agoraData.channel}
+                    disabled={isAiStarting}
+                    publisherRef={feedPublisherRef}
+                    onPublished={() => {
+                      toast.success('录像推流成功', {
+                        description: '画面就绪后可点击 Start AI。',
+                      });
+                    }}
+                    onError={(message) => toast.error(message)}
+                  />
                 </div>
               )}
               <div className="absolute left-3 top-3 rounded-full border border-white/15 bg-black/70 px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-white">

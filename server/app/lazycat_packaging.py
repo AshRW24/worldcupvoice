@@ -13,6 +13,19 @@ FIXTURES_DIR = (
     / "lazycat-second-dev"
     / "fixtures"
 )
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _load_yaml(path: Path) -> dict:
+    assert path.exists(), f"missing yaml: {path}"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert isinstance(data, dict), f"{path.name} must be a mapping"
+    return data
+
+
+def _load_fixture(name: str) -> dict:
+    return _load_yaml(FIXTURES_DIR / name)
+
 
 REQUIRED_DEPLOY_PARAM_IDS = frozenset(
     {
@@ -35,12 +48,16 @@ SECRET_PATTERN = re.compile(r"sk-[a-zA-Z0-9]{20,}")
 DEVICE_PATTERN = re.compile(r"[a-z0-9]{4,}\.heiyu\.space", re.IGNORECASE)
 
 
-def _load_fixture(name: str) -> dict:
-    path = FIXTURES_DIR / name
-    assert path.exists(), f"missing fixture: {path}"
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    assert isinstance(data, dict), f"{name} must be a mapping"
-    return data
+def load_project_manifest() -> dict:
+    return _load_yaml(PROJECT_ROOT / "lzc-manifest.yml")
+
+
+def load_project_package() -> dict:
+    return _load_yaml(PROJECT_ROOT / "package.yml")
+
+
+def load_project_deploy_params() -> dict:
+    return _load_yaml(PROJECT_ROOT / "lzc-deploy-params.yml")
 
 
 def deploy_param_ids(data: dict) -> set[str]:
@@ -56,7 +73,12 @@ def package_permissions(data: dict) -> set[str]:
 
 def fixtures_contain_no_real_secrets() -> list[str]:
     violations: list[str] = []
-    for path in FIXTURES_DIR.glob("*.yml"):
+    paths = list(FIXTURES_DIR.glob("*.yml"))
+    for name in ("lzc-manifest.yml", "lzc-deploy-params.yml", "package.yml", "lzc-build.yml"):
+        path = PROJECT_ROOT / name
+        if path.exists():
+            paths.append(path)
+    for path in paths:
         text = path.read_text(encoding="utf-8")
         if SECRET_PATTERN.search(text):
             violations.append(f"{path.name}: looks like real sk- key")

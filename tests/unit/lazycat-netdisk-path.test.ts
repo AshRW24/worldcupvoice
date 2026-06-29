@@ -6,7 +6,7 @@ import {
   isVideoPath,
   normalizeLazyCatPath,
   requiresAccessPassword,
-} from '../../lib/lazycat/netdisk-path.ts';
+} from '../../lib/lazycat/netdisk-path';
 
 describe('normalizeLazyCatPath', () => {
   it('strips /_lzc/files/home prefix', () => {

@@ -3,6 +3,7 @@ import {
   ACCESS_COOKIE_NAME,
   accessSessionTtlSeconds,
   createAccessCookieValue,
+  isAccessGateEnabled,
   isAccessPasswordConfigured,
   isValidAccessPassword,
 } from '@/lib/accessPassword';
@@ -10,6 +11,22 @@ import {
 export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null);
   const password = (body as { password?: unknown } | null)?.password;
+
+  if (!isAccessGateEnabled()) {
+    const response = NextResponse.json({ ok: true, bypassed: true });
+    if (isAccessPasswordConfigured()) {
+      response.cookies.set({
+        name: ACCESS_COOKIE_NAME,
+        value: createAccessCookieValue(),
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        path: '/',
+        maxAge: accessSessionTtlSeconds(),
+      });
+    }
+    return response;
+  }
 
   if (!isAccessPasswordConfigured()) {
     return NextResponse.json(

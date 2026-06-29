@@ -3,6 +3,7 @@ import { RtcTokenBuilder, RtcRole } from 'agora-token';
 import { DEFAULT_AGENT_UID, DEFAULT_MATCH_FEED_UID } from '@/lib/agora';
 import {
   ACCESS_COOKIE_NAME,
+  isAccessGateEnabled,
   isValidAccessCookie,
 } from '@/lib/accessPassword';
 
@@ -40,7 +41,7 @@ function randomViewerUid(reservedUids: Set<number>): number {
 
 export async function GET(request: NextRequest) {
   const accessCookie = request.cookies.get(ACCESS_COOKIE_NAME)?.value;
-  if (!isValidAccessCookie(accessCookie)) {
+  if (isAccessGateEnabled() && !isValidAccessCookie(accessCookie)) {
     return NextResponse.json(
       { error: 'Access verification is required before issuing Agora tokens.' },
       { status: 401 },

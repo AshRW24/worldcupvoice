@@ -41,8 +41,17 @@ export function isAccessPasswordConfigured(): boolean {
   return expectedPassword() !== null;
 }
 
+/** True when the private-preview password gate should be enforced. */
+export function isAccessGateEnabled(): boolean {
+  if (process.env.LAZYCAT_DEPLOYED === 'true') return false;
+  if (process.env.NEXT_PUBLIC_LAZYCAT_DEPLOYED === 'true') return false;
+  if (process.env.NEXT_PUBLIC_REQUIRE_ACCESS_PASSWORD === 'false') return false;
+  return isAccessPasswordConfigured();
+}
+
 // Case-insensitive, trimmed comparison.
 export function isValidAccessPassword(input: unknown): boolean {
+  if (!isAccessGateEnabled()) return true;
   if (typeof input !== 'string') return false;
   const expected = expectedPassword();
   if (!expected) return false;

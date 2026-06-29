@@ -21,6 +21,7 @@ import { QuickstartPreCallCard } from './QuickstartPreCallCard';
 import { QuickstartLobbyFrame } from './QuickstartLobbyFrame';
 import { Button } from '@/components/ui/button';
 import { COMMENTARY_MATCHES } from '@/lib/commentary';
+import { requiresAccessPassword } from '@/lib/lazycat/netdisk-path';
 
 // Dynamically import the ConversationComponent with ssr disabled
 const ConversationComponent = dynamic(() => import('./ConversationComponent'), {
@@ -116,6 +117,14 @@ export default function LandingPage() {
   const handleOpenAccessGate = () => {
     setAccessError(null);
     setIsAccessOpen(true);
+  };
+
+  const handleEnterLiveBooth = () => {
+    if (!requiresAccessPassword()) {
+      void handleStartConversation('');
+      return;
+    }
+    handleOpenAccessGate();
   };
 
   const handleSubmitAccess = async (event: FormEvent) => {
@@ -279,7 +288,7 @@ export default function LandingPage() {
             isLoading={isLoading}
             error={error}
             selectedMatch={selectedMatch}
-            onStartConversation={handleOpenAccessGate}
+            onStartConversation={handleEnterLiveBooth}
           />
         </QuickstartLobbyFrame>
       </div>

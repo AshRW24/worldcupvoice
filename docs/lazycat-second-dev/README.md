@@ -25,12 +25,12 @@ Playwright 冒烟 5/5                  LPK build + install + 网盘 E2E
 
 | 模块 | 状态 |
 |------|------|
-| 专题 PRD / 架构 / 测试用例 | ✅ 本文档集 |
-| 参考 fixtures + 自动化校验 | ✅ `tests/unit/` + `server/tests/test_lazycat_second_dev.py` |
-| 根目录 `lzc-*.yml` 实装 | 🔲 M1 |
-| inject 免密 | 🔲 M1 |
-| 网盘选 MP4 + RTC 发布 | 🔲 M2 |
-| `lzc-cli project build` + `lpk install` | 🔲 M3 |
+| 专题 PRD / 架构 / 测试用例 | ✅ |
+| 根目录 LPK 三件套 + deploy-params + icon | ✅ |
+| inject 免密 + 网盘 file-picker | ✅ manifest + content |
+| 网盘/本机 MP4 → RTC 推流 UI | ✅ `NetdiskVideoPicker` |
+| 本地 Docker 免密开关 | ✅ `NEXT_PUBLIC_LAZYCAT_DEPLOYED` |
+| `lzc-cli project build` + 微服 install | 🔲 需在微服上验证 |
 | 应用商店提审 | 🔲 M4 |
 
 ## 凭证与权限
