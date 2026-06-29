@@ -31,7 +31,21 @@ def _settings() -> Settings:
     return Settings(
         agora_app_id="app-id",
         agora_app_certificate="app-cert",
+        vision_provider="openai",
         openai_api_key="openai-key",
+        tts_provider="mimo",
+        mimo_api_key="mimo-key",
+    )
+
+
+def _settings_allow_profile_tts() -> Settings:
+    return Settings(
+        agora_app_id="app-id",
+        agora_app_certificate="app-cert",
+        vision_provider="openai",
+        openai_api_key="openai-key",
+        tts_provider="elevenlabs",
+        elevenlabs_api_key="eleven-key",
     )
 
 
@@ -99,7 +113,7 @@ async def test_start_uses_agora_gateway_mode_and_passes_media_uid(monkeypatch):
 async def test_start_uses_selected_commentator_profile(monkeypatch):
     monkeypatch.setenv("ELEVENLABS_VOICE_ID_EN_SPORTSCASTER", "public-demo-voice")
     monkeypatch.setattr("app.session_manager.BackendVisionCommentator", FakeCommentator)
-    manager = SessionManager(_settings())
+    manager = SessionManager(_settings_allow_profile_tts())
 
     response = await manager.start(
         StartSessionRequest(
@@ -124,7 +138,7 @@ async def test_start_uses_selected_commentator_profile(monkeypatch):
 async def test_start_uses_french_commentator_profile(monkeypatch):
     monkeypatch.setenv("ELEVENLABS_VOICE_ID_FR_SPORTSCASTER", "french-demo-voice")
     monkeypatch.setattr("app.session_manager.BackendVisionCommentator", FakeCommentator)
-    manager = SessionManager(_settings())
+    manager = SessionManager(_settings_allow_profile_tts())
 
     response = await manager.start(
         StartSessionRequest(
@@ -146,7 +160,7 @@ async def test_start_uses_french_commentator_profile(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_profile_without_configured_voice_falls_back_to_openai(monkeypatch):
+async def test_default_profile_uses_global_mimo_tts(monkeypatch):
     monkeypatch.setattr("app.session_manager.BackendVisionCommentator", FakeCommentator)
     manager = SessionManager(_settings())
 
@@ -159,7 +173,7 @@ async def test_profile_without_configured_voice_falls_back_to_openai(monkeypatch
     )
 
     assert FakeCommentator.instances[0].kwargs["profile"].id == "zh-cn-fish-meme"
-    assert FakeCommentator.instances[0].kwargs["settings"].tts_provider == "openai"
+    assert FakeCommentator.instances[0].kwargs["settings"].tts_provider == "mimo"
     await manager.close()
 
 

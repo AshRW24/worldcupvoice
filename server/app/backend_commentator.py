@@ -23,6 +23,13 @@ from .models import CommentatorStats, MatchContext
 
 logger = logging.getLogger(__name__)
 
+_DEV_TEST_FEED_LINES = (
+    "演播室信号正常，彩条就位，导播准备切入正式比赛画面！",
+    "测试画面已锁定，这彩条比部分后卫的站位还整齐。",
+    "信号源在线，直播间待命，就等正式开球了！",
+    "导播台确认：画面通路畅通，解说席已就位！",
+)
+
 
 @dataclass
 class _TtsStreamResult:
@@ -34,10 +41,13 @@ class _TtsStreamResult:
 
 OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
 OPENAI_SPEECH_URL = "https://api.openai.com/v1/audio/speech"
+MIMO_CHAT_COMPLETIONS_PATH = "/chat/completions"
+MIMO_SPEECH_PATH = "/audio/speech"
 ELEVENLABS_SPEECH_URL = "https://api.elevenlabs.io/v1/text-to-speech"
 FISH_AUDIO_SPEECH_URL = "https://api.fish.audio/v1/tts"
 PCM_CHANNELS = 1
 PCM_BYTES_PER_SAMPLE = 2
+TRANSCRIPT_TURN_IN_PROGRESS = 0
 TRANSCRIPT_TURN_END = 1
 OPENAI_RATE_LIMIT_BASE_BACKOFF_SECONDS = 8.0
 OPENAI_RATE_LIMIT_MAX_BACKOFF_SECONDS = 60.0
@@ -73,6 +83,51 @@ def _extract_response_text(payload: dict) -> str:
             if isinstance(text, str) and text.strip():
                 parts.append(text.strip())
     return " ".join(parts).strip()
+
+
+def _mimo_auth_headers(api_key: str) -> dict[str, str]:
+    return {
+        "api-key": api_key,
+        "Content-Type": "application/json",
+    }
+
+
+def _extract_chat_completion_text(payload: dict) -> str:
+    choices = payload.get("choices")
+    if not isinstance(choices, list) or not choices:
+        return ""
+    message = choices[0].get("message", {})
+    if not isinstance(message, dict):
+        return ""
+    content = message.get("content")
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if not isinstance(item, dict):
+                continue
+            text = item.get("text")
+            if isinstance(text, str) and text.strip():
+                parts.append(text.strip())
+        return " ".join(parts).strip()
+    return ""
+
+
+def _extract_mimo_tts_audio(payload: dict) -> bytes:
+    choices = payload.get("choices")
+    if not isinstance(choices, list) or not choices:
+        return b""
+    message = choices[0].get("message", {})
+    if not isinstance(message, dict):
+        return b""
+    audio = message.get("audio")
+    if not isinstance(audio, dict):
+        return b""
+    data = audio.get("data")
+    if not isinstance(data, str) or not data.strip():
+        return b""
+    return base64.b64decode(data)
 
 
 def _trim_pcm_to_millisecond_boundary(
@@ -169,7 +224,12 @@ def _push_audio_chunk_to_connection(
 
 
 def _transcript_payload(
-    *, text: str, agent_uid: int, turn_id: int, language: str = "en"
+    *,
+    text: str,
+    agent_uid: int,
+    turn_id: int,
+    language: str = "zh-CN",
+    turn_status: int = TRANSCRIPT_TURN_END,
 ) -> bytes:
     payload = {
         "object": "assistant.transcription",
@@ -183,7 +243,7 @@ def _transcript_payload(
         "words": None,
         "quiet": False,
         "turn_seq_id": turn_id,
-        "turn_status": TRANSCRIPT_TURN_END,
+        "turn_status": turn_status,
     }
     return json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
@@ -194,6 +254,7 @@ def _build_visual_prompt(
     samples: list[FrameSnapshot],
     previous_calls: list[str],
     profile: CommentatorProfile | None = None,
+    settings: Settings | None = None,
 ) -> str:
     if match is None:
         context = "Game context: the live sports feed."
@@ -203,12 +264,19 @@ def _build_visual_prompt(
     latest_time = samples[-1].video_time if samples else 0.0
     previous = "\n".join(f"- {call}" for call in previous_calls[-5:]) or "- none"
     if profile and profile.language.startswith("zh"):
+        dev_test_feed_note = ""
+        if settings and settings.commentary_dev_test_feed:
+            dev_test_feed_note = (
+                "\n若画面是测试彩条、导播测试图或技术校色信号，不要返回 NO_CALL；"
+                "用一句有梗的中文直播口吻说明信号正常、等待正式比赛画面即可。\n"
+            )
         return (
             "你是实时足球解说员，不是图片说明员。\n"
             f"解说员角色：{profile.label}。\n"
             f"风格要求：{profile.style_prompt}\n"
             f"{context}\n"
             f"当前视频源时间：{latest_time:.1f} 秒。\n"
+            f"{dev_test_feed_note}"
             "你会看到一小段连续画面，顺序是从旧到新。只解说最新可见动作："
             "持球推进、盘带、传球、斜传、传中、射门、扑救、解围、逼抢、反击、"
             "防线移动、庆祝或球员重新组织。快节奏时短句，发展中的进攻可以稍长，"
@@ -804,7 +872,8 @@ class _AgoraAudioConsumerPacer:
 
 
 def _normalize_commentary(text: str) -> str:
-    return re.sub(r"[^a-z0-9 ]+", "", text.lower()).strip()
+    # Keep CJK so Chinese commentary is not stripped to empty (which broke dedupe).
+    return re.sub(r"[^a-z0-9 \u4e00-\u9fff]+", "", text.lower()).strip()
 
 
 def _commentary_words(text: str) -> set[str]:
@@ -836,27 +905,31 @@ def _is_no_call(text: str) -> bool:
     return _normalize_commentary(text) in {"no_call", "nocall", "no call"}
 
 
-def _is_repetitive_commentary(text: str, previous_calls: list[str]) -> bool:
-    if not previous_calls:
-        return False
+def _is_repetitive_commentary(
+    text: str,
+    previous_calls: list[str],
+    *,
+    last_spoken_text: str | None = None,
+    last_spoken_monotonic: float = 0.0,
+    min_repeat_interval_s: float = 3.0,
+) -> bool:
+    """Only debounce duplicate back-to-back commentary, not looped clips."""
+    del previous_calls
+
+    if not text.strip():
+        return True
 
     normalized = _normalize_commentary(text)
     if not normalized:
-        return True
+        return False
 
-    for previous in previous_calls[-4:]:
-        previous_normalized = _normalize_commentary(previous)
-        if normalized == previous_normalized:
-            return True
-        words = _commentary_words(text)
-        previous_words = _commentary_words(previous)
-        if len(words) < 4 or len(previous_words) < 4:
-            continue
-        overlap = len(words & previous_words) / max(1, len(words | previous_words))
-        if overlap >= 0.72:
-            return True
+    if not last_spoken_text:
+        return False
 
-    return False
+    if normalized != _normalize_commentary(last_spoken_text):
+        return False
+
+    return time.monotonic() - last_spoken_monotonic < min_repeat_interval_s
 
 
 class BackendVisionCommentator:
@@ -899,6 +972,9 @@ class BackendVisionCommentator:
         self._last_commentary_at: int | None = None
         self._last_audio_at: int | None = None
         self._last_audio_duration_ms: int | None = None
+        self._dev_fallback_index = 0
+        self._last_spoken_text: str | None = None
+        self._last_spoken_monotonic = 0.0
         self._stream_next_send_at: float | None = None
 
     @property
@@ -1197,6 +1273,11 @@ class BackendVisionCommentator:
             except Exception:
                 logger.warning("Failed to unregister Agora video frame observer", exc_info=True)
 
+    def _next_dev_test_feed_line(self) -> str:
+        line = _DEV_TEST_FEED_LINES[self._dev_fallback_index % len(_DEV_TEST_FEED_LINES)]
+        self._dev_fallback_index += 1
+        return line
+
     async def _commentary_from_latest_frames(self, connection: object) -> None:
         if self._vision_rate_limit_resume_at > time.monotonic():
             return
@@ -1213,8 +1294,17 @@ class BackendVisionCommentator:
             self._vision_rate_limit_errors = 0
             self._vision_rate_limit_resume_at = 0.0
             if not text or _is_no_call(text):
-                return
-            if _is_repetitive_commentary(text, self._previous_calls):
+                if self._settings.commentary_dev_test_feed:
+                    text = self._next_dev_test_feed_line()
+                    logger.info("Using dev test-feed fallback commentary: %s", text)
+                else:
+                    return
+            if _is_repetitive_commentary(
+                text,
+                self._previous_calls,
+                last_spoken_text=self._last_spoken_text,
+                last_spoken_monotonic=self._last_spoken_monotonic,
+            ):
                 logger.info("Skipped repetitive visual commentary: %s", text)
                 return
             self._previous_calls.append(text)
@@ -1223,7 +1313,7 @@ class BackendVisionCommentator:
             # Publish the transcript first so text appears immediately while
             # the spoken clip is still being prepared.
             transcript_started_at = time.monotonic()
-            await self._publish_transcript(connection, text)
+            await self._stream_transcript_cjk(connection, text, turn_id=turn_id)
             transcript_ms = int((time.monotonic() - transcript_started_at) * 1000)
 
             audio_started_at = time.monotonic()
@@ -1248,6 +1338,8 @@ class BackendVisionCommentator:
                 )
             audio_publish_ms = int((time.monotonic() - audio_started_at) * 1000)
             audio_drain_ms = await self._wait_for_audio_drain(turn_id=turn_id)
+            self._last_spoken_text = text
+            self._last_spoken_monotonic = time.monotonic()
             logger.info(
                 "AI_AUDIO_PIPELINE channel=%s turn=%s describe_ms=%s transcript_ms=%s "
                 "tts_ms=%s audio_publish_ms=%s audio_drain_ms=%s total_ms=%s pcm_bytes=%s sent_bytes=%s "
@@ -1289,7 +1381,7 @@ class BackendVisionCommentator:
                 * (2 ** (self._vision_rate_limit_errors - 1)),
             )
         self._vision_rate_limit_resume_at = time.monotonic() + delay
-        logger.warning("OpenAI vision rate limited; pausing commentary for %.1fs", delay)
+        logger.warning("Vision provider rate limited; pausing commentary for %.1fs", delay)
 
     async def _wait_for_audio_drain(self, *, turn_id: int) -> int:
         if self._audio_pacer is None:
@@ -1360,8 +1452,61 @@ class BackendVisionCommentator:
             return
 
     async def _describe_frames(self, samples: list[FrameSnapshot]) -> str:
+        if self._settings.vision_provider == "mimo":
+            return await self._describe_frames_mimo(samples)
+        return await self._describe_frames_openai(samples)
+
+    async def _describe_frames_mimo(self, samples: list[FrameSnapshot]) -> str:
+        if not self._settings.mimo_api_key:
+            raise RuntimeError("MIMO_API_KEY is required when VISION_PROVIDER=mimo.")
+
+        prompt = _build_visual_prompt(
+            self._match_context,
+            samples=samples,
+            previous_calls=self._previous_calls,
+            profile=self._profile,
+            settings=self._settings,
+        )
+        content: list[dict[str, object]] = [{"type": "text", "text": prompt}]
+        for sample in samples:
+            content.append(
+                {
+                    "type": "image_url",
+                    "image_url": {
+                        "url": f"data:image/jpeg;base64,{sample.image_base64}",
+                    },
+                }
+            )
+
+        request_body = {
+            "model": self._settings.mimo_vision_model,
+            "messages": [{"role": "user", "content": content}],
+            # mimo-v2.5 spends many tokens on reasoning_content; 40 leaves content empty.
+            "max_tokens": 512,
+            "temperature": 0.55,
+        }
+        url = f"{self._settings.mimo_base_url}{MIMO_CHAT_COMPLETIONS_PATH}"
+
+        async with httpx.AsyncClient(timeout=35) as client:
+            response = await client.post(
+                url,
+                headers=_mimo_auth_headers(self._settings.mimo_api_key),
+                json=request_body,
+            )
+            response.raise_for_status()
+            text = _extract_chat_completion_text(response.json())
+            self._vision_requests += 1
+            self._last_commentary_at = int(time.time())
+            logger.info(
+                "Generated MiMo visual commentary model=%s: %s",
+                self._settings.mimo_vision_model,
+                text,
+            )
+            return text
+
+    async def _describe_frames_openai(self, samples: list[FrameSnapshot]) -> str:
         if not self._settings.openai_api_key:
-            raise RuntimeError("OPENAI_API_KEY is required for backend visual commentary.")
+            raise RuntimeError("OPENAI_API_KEY is required when VISION_PROVIDER=openai.")
 
         content: list[dict[str, str]] = [
             {
@@ -1371,6 +1516,7 @@ class BackendVisionCommentator:
                     samples=samples,
                     previous_calls=self._previous_calls,
                     profile=self._profile,
+                    settings=self._settings,
                 ),
             }
         ]
@@ -1431,6 +1577,19 @@ class BackendVisionCommentator:
         return tts_ms, sent_bytes, len(audio_pcm), audio_duration_ms
 
     async def _synthesize_speech(self, text: str) -> bytes:
+        if self._settings.tts_provider == "mimo":
+            if self._settings.mimo_api_key:
+                try:
+                    return await self._synthesize_speech_mimo(text)
+                except Exception:
+                    logger.warning(
+                        "MiMo TTS failed; falling back to other TTS providers",
+                        exc_info=True,
+                    )
+            else:
+                logger.warning(
+                    "TTS_PROVIDER=mimo requires MIMO_API_KEY; falling back to other TTS providers"
+                )
         if self._settings.tts_provider == "elevenlabs":
             if self._settings.elevenlabs_api_key and self._settings.elevenlabs_voice_id:
                 try:
@@ -1458,7 +1617,9 @@ class BackendVisionCommentator:
                     "TTS_PROVIDER=fish_audio requires FISH_AUDIO_API_KEY and FISH_AUDIO_VOICE_ID; falling back to OpenAI TTS"
                 )
 
-        return await self._synthesize_speech_openai(text)
+        if self._settings.openai_api_key:
+            return await self._synthesize_speech_openai(text)
+        raise RuntimeError("No TTS provider is configured for commentary audio.")
 
     def _can_stream_elevenlabs(self) -> bool:
         return bool(
@@ -1563,6 +1724,46 @@ class BackendVisionCommentator:
             received_bytes=received,
             duration_ms=duration_ms,
         )
+
+    async def _synthesize_speech_mimo(self, text: str) -> bytes:
+        if not self._settings.mimo_api_key:
+            raise RuntimeError("MIMO_API_KEY is required for MiMo TTS.")
+
+        style_hint = (
+            f"用{self._profile.language}足球直播解说语气朗读，节奏快、有现场感。"
+            if self._profile
+            else "中文足球直播解说语气，节奏快、有现场感。"
+        )
+        request_body = {
+            "model": self._settings.mimo_tts_model,
+            "messages": [
+                {"role": "user", "content": style_hint},
+                {"role": "assistant", "content": text},
+            ],
+            "audio": {
+                "format": "pcm16",
+                "voice": self._settings.mimo_tts_voice,
+            },
+        }
+        url = f"{self._settings.mimo_base_url}{MIMO_CHAT_COMPLETIONS_PATH}"
+
+        async with httpx.AsyncClient(timeout=45) as client:
+            response = await client.post(
+                url,
+                headers=_mimo_auth_headers(self._settings.mimo_api_key),
+                json=request_body,
+            )
+            response.raise_for_status()
+            audio_pcm = _extract_mimo_tts_audio(response.json())
+            if not audio_pcm:
+                raise RuntimeError("MiMo TTS returned no audio data.")
+            self._tts_requests += 1
+            self._last_audio_at = int(time.time())
+            return _resample_pcm_mono(
+                audio_pcm,
+                source_rate=24000,
+                target_rate=self._settings.commentary_audio_sample_rate,
+            )
 
     async def _synthesize_speech_openai(self, text: str) -> bytes:
         if not self._settings.openai_api_key:
@@ -1692,23 +1893,78 @@ class BackendVisionCommentator:
             )
 
     def _tts_description(self) -> str:
+        if self._settings.tts_provider == "mimo":
+            return f"mimo:{self._settings.mimo_tts_model}:{self._settings.mimo_tts_voice}"
         if self._settings.tts_provider == "elevenlabs":
             return f"elevenlabs:{self._settings.elevenlabs_model}:{self._settings.elevenlabs_voice_id}"
         if self._settings.tts_provider in {"fish_audio", "fishaudio", "fish"}:
             return f"fish_audio:{self._settings.fish_audio_model}:{self._settings.fish_audio_voice_id}"
         return f"openai:{self._settings.openai_tts_model}:{self._settings.openai_tts_voice}"
 
-    async def _publish_transcript(self, connection: object, text: str) -> None:
+    async def _publish_transcript(
+        self,
+        connection: object,
+        text: str,
+        *,
+        turn_id: int | None = None,
+        turn_status: int = TRANSCRIPT_TURN_END,
+        advance_turn_id: bool = True,
+    ) -> None:
+        active_turn_id = self._turn_id if turn_id is None else turn_id
+        language = "zh-CN"
+        if self._profile and self._profile.transcript_language:
+            language = (
+                "zh-CN"
+                if self._profile.transcript_language.startswith("zh")
+                else self._profile.transcript_language
+            )
         payload = _transcript_payload(
             text=text,
             agent_uid=self._agent_uid,
-            turn_id=self._turn_id,
-            language=self._profile.transcript_language if self._profile else "en",
+            turn_id=active_turn_id,
+            language=language,
+            turn_status=turn_status,
         )
         ret = connection.send_stream_message(payload)
         if ret != 0:
-            logger.debug("send_stream_message returned %s", ret)
-        self._turn_id += 1
+            logger.warning(
+                "send_stream_message returned %s for turn_id=%s",
+                ret,
+                active_turn_id,
+            )
+        if advance_turn_id:
+            self._turn_id += 1
+
+    async def _stream_transcript_cjk(
+        self,
+        connection: object,
+        text: str,
+        *,
+        turn_id: int,
+    ) -> None:
+        """Stream Simplified Chinese subtitles token-by-token via RTC data channel."""
+        cleaned = text.strip()
+        if not cleaned:
+            return
+
+        await self._publish_transcript(
+            connection,
+            cleaned,
+            turn_id=turn_id,
+            turn_status=TRANSCRIPT_TURN_IN_PROGRESS,
+            advance_turn_id=False,
+        )
+
+        # CHUNK render mode types out the line character-by-character.
+        await asyncio.sleep(min(1.8, max(0.35, len(cleaned) * 0.04)))
+
+        await self._publish_transcript(
+            connection,
+            cleaned,
+            turn_id=turn_id,
+            turn_status=TRANSCRIPT_TURN_END,
+            advance_turn_id=True,
+        )
 
     async def _publish_audio(self, connection: object, pcm: bytes) -> int:
         sample_rate = self._settings.commentary_audio_sample_rate

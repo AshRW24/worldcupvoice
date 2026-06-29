@@ -46,12 +46,12 @@ export function QuickstartTranscriptPanel({
   return (
     <section
       className="flex h-full min-h-0 w-full flex-col overflow-hidden rounded-2xl border border-border bg-card/20"
-      aria-label="Transcription panel"
+      aria-label="解说字幕面板"
     >
       <div className="flex h-14 shrink-0 items-center justify-between border-b border-border px-4">
         <div>
-          <h2 className="text-sm font-semibold text-foreground">Transcript</h2>
-          <p className="text-xs text-muted-foreground">Live voice turns</p>
+          <h2 className="text-sm font-semibold text-foreground">解说字幕</h2>
+          <p className="text-xs text-muted-foreground">简体中文 · 实时输出</p>
         </div>
       </div>
 
@@ -61,14 +61,17 @@ export function QuickstartTranscriptPanel({
       >
         {messages.length === 0 ? (
           <div className="flex h-full items-center justify-center text-center text-sm text-muted-foreground">
-            Commentary transcript will appear here.
+            解说字幕将在这里实时显示
           </div>
         ) : (
           messages.map((message, index) => {
             const isAgent = String(message.uid) === agentUID;
-            const label = isAgent ? 'Agent' : 'You';
+            const label = isAgent ? 'AI 解说' : '观众';
             const text = message.text?.trim();
             const time = formatMessageTime(message.createdAt);
+            const isStreaming =
+              Boolean(currentInProgressMessage) &&
+              message.turn_id === currentInProgressMessage?.turn_id;
 
             return (
               <article
@@ -87,6 +90,11 @@ export function QuickstartTranscriptPanel({
                   }`}
                 >
                   {text || '...'}
+                  {isAgent && isStreaming ? (
+                    <span className="ml-0.5 inline-block animate-pulse text-emerald-300">
+                      ▍
+                    </span>
+                  ) : null}
                 </div>
               </article>
             );

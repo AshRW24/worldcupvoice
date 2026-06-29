@@ -243,6 +243,8 @@ def test_tts_description_reports_elevenlabs_provider():
         settings=Settings(
             agora_app_id="app-id",
             agora_app_certificate="app-cert",
+            vision_provider="openai",
+            openai_api_key="openai-key",
             tts_provider="elevenlabs",
             elevenlabs_voice_id="voice-id",
             elevenlabs_model="eleven_flash_v2_5",
@@ -261,6 +263,8 @@ def test_tts_description_reports_fish_audio_provider():
         settings=Settings(
             agora_app_id="app-id",
             agora_app_certificate="app-cert",
+            vision_provider="openai",
+            openai_api_key="openai-key",
             tts_provider="fish_audio",
             fish_audio_voice_id="fish-voice",
             fish_audio_model="s2-pro",
@@ -305,6 +309,8 @@ async def test_fish_audio_tts_posts_pcm_request(monkeypatch):
         settings=Settings(
             agora_app_id="app-id",
             agora_app_certificate="app-cert",
+            vision_provider="openai",
+            openai_api_key="openai-key",
             tts_provider="fish_audio",
             fish_audio_api_key="fish-key",
             fish_audio_voice_id="fish-demo-voice",
@@ -349,6 +355,8 @@ async def test_publish_audio_sends_pcm_frames_sequentially():
         settings=Settings(
             agora_app_id="app-id",
             agora_app_certificate="app-cert",
+            vision_provider="openai",
+            openai_api_key="openai-key",
             commentary_audio_sample_rate=24000,
             commentary_audio_consume_interval_ms=1000,
         ),
@@ -399,6 +407,8 @@ async def test_publish_audio_queues_to_audio_consumer_pacer_when_available():
         settings=Settings(
             agora_app_id="app-id",
             agora_app_certificate="app-cert",
+            vision_provider="openai",
+            openai_api_key="openai-key",
             commentary_audio_sample_rate=24000,
             commentary_audio_consume_interval_ms=60,
         ),
@@ -438,6 +448,8 @@ async def test_wait_for_audio_drain_waits_until_pacer_buffer_is_low():
         settings=Settings(
             agora_app_id="app-id",
             agora_app_certificate="app-cert",
+            vision_provider="openai",
+            openai_api_key="openai-key",
             commentary_audio_drain_target_ms=250,
             commentary_audio_drain_timeout_ms=2000,
         ),
@@ -614,6 +626,8 @@ async def test_commentary_publishes_transcript_before_audio():
         settings=Settings(
             agora_app_id="app-id",
             agora_app_certificate="app-cert",
+            vision_provider="openai",
+            openai_api_key="openai-key",
             commentary_audio_sample_rate=24000,
         ),
         channel_name="channel",
@@ -661,6 +675,8 @@ def test_commentator_stats_defaults_to_zero():
         settings=Settings(
             agora_app_id="app-id",
             agora_app_certificate="app-cert",
+            vision_provider="openai",
+            openai_api_key="openai-key",
         ),
         channel_name="channel",
         agent_uid=123456,
@@ -683,6 +699,8 @@ def test_openai_rate_limit_pause_uses_exponential_backoff(monkeypatch):
         settings=Settings(
             agora_app_id="app-id",
             agora_app_certificate="app-cert",
+            vision_provider="openai",
+            openai_api_key="openai-key",
         ),
         channel_name="channel",
         agent_uid=123456,
@@ -705,6 +723,8 @@ def test_openai_rate_limit_pause_honors_retry_after(monkeypatch):
         settings=Settings(
             agora_app_id="app-id",
             agora_app_certificate="app-cert",
+            vision_provider="openai",
+            openai_api_key="openai-key",
         ),
         channel_name="channel",
         agent_uid=123456,

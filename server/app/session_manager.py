@@ -59,8 +59,15 @@ class SessionManager:
 
     async def start(self, request: StartSessionRequest) -> StartSessionResponse:
         async with self._lock:
-            if not self._settings.openai_api_key:
-                raise RuntimeError("OPENAI_API_KEY is required for realtime vision commentary.")
+            if self._settings.vision_provider == "mimo":
+                if not self._settings.mimo_api_key:
+                    raise RuntimeError(
+                        "MIMO_API_KEY is required when VISION_PROVIDER=mimo."
+                    )
+            elif not self._settings.openai_api_key:
+                raise RuntimeError(
+                    "OPENAI_API_KEY is required when VISION_PROVIDER=openai."
+                )
 
             existing_sessions = list(self._sessions.values())
             self._sessions.clear()

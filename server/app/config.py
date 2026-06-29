@@ -12,15 +12,31 @@ def _first_env(*names: str, default: str | None = None) -> str | None:
     return default
 
 
+DEPRECATED_MIMO_MODELS = frozenset(
+    {
+        "mimo-v2-pro",
+        "mimo-v2-omni",
+        "mimo-v2-flash",
+        "mimo-v2-tts",
+    }
+)
+
+
 class Settings(BaseModel):
     agora_app_id: str = Field(min_length=1)
     agora_app_certificate: str = Field(min_length=1)
     agora_area_code: str = "global"
+    vision_provider: str = "mimo"
+    mimo_api_key: str | None = None
+    mimo_base_url: str = "https://api.xiaomimimo.com/v1"
+    mimo_vision_model: str = "mimo-v2.5"
+    mimo_tts_model: str = "mimo-v2.5-tts"
+    mimo_tts_voice: str = "冰糖"
     openai_api_key: str | None = None
     openai_vision_model: str = "gpt-5.4-mini"
     openai_tts_model: str = "gpt-4o-mini-tts"
     openai_tts_voice: str = "alloy"
-    tts_provider: str = "openai"
+    tts_provider: str = "mimo"
     elevenlabs_api_key: str | None = None
     elevenlabs_voice_id: str | None = None
     elevenlabs_model: str = "eleven_flash_v2_5"
@@ -45,6 +61,7 @@ class Settings(BaseModel):
     match_feed_uid: int = 234567
     token_expire_seconds: int = 3600
     commentary_interval_seconds: float = 4.0
+    commentary_dev_test_feed: bool = False
     commentary_frame_sample_seconds: float = 0.55
     commentary_context_frames: int = 4
     commentary_frame_width: int = 960
@@ -65,7 +82,10 @@ class Settings(BaseModel):
 def get_settings() -> Settings:
     app_id = _first_env("AGORA_APP_ID", "NEXT_PUBLIC_AGORA_APP_ID")
     app_certificate = _first_env("AGORA_APP_CERTIFICATE", "NEXT_AGORA_APP_CERTIFICATE")
-    tts_provider = os.getenv("TTS_PROVIDER", "openai").lower().replace("-", "_")
+    vision_provider = os.getenv("VISION_PROVIDER", "mimo").lower().replace("-", "_")
+    tts_provider = os.getenv("TTS_PROVIDER", "mimo").lower().replace("-", "_")
+    mimo_vision_model = os.getenv("MIMO_VISION_MODEL", "mimo-v2.5")
+    mimo_tts_model = os.getenv("MIMO_TTS_MODEL", "mimo-v2.5-tts")
     elevenlabs_output_format = os.getenv("ELEVENLABS_OUTPUT_FORMAT", "pcm_24000")
     commentary_audio_sample_rate = int(os.getenv("COMMENTARY_AUDIO_SAMPLE_RATE", "24000"))
     commentary_audio_safe_mode = (
@@ -80,10 +100,33 @@ def get_settings() -> Settings:
             "Missing Agora credentials. Set AGORA_APP_ID and AGORA_APP_CERTIFICATE."
         )
 
+    if vision_provider == "mimo" and mimo_vision_model in DEPRECATED_MIMO_MODELS:
+        import logging
+
+        logging.getLogger(__name__).warning(
+            "MIMO_VISION_MODEL=%s is deprecated after 2026-06-30; use mimo-v2.5",
+            mimo_vision_model,
+        )
+    if tts_provider == "mimo" and mimo_tts_model in DEPRECATED_MIMO_MODELS:
+        import logging
+
+        logging.getLogger(__name__).warning(
+            "MIMO_TTS_MODEL=%s is deprecated after 2026-06-30; use mimo-v2.5-tts",
+            mimo_tts_model,
+        )
+
     return Settings(
         agora_app_id=app_id,
         agora_app_certificate=app_certificate,
         agora_area_code=os.getenv("AGORA_AREA_CODE", "global").lower(),
+        vision_provider=vision_provider,
+        mimo_api_key=_first_env("MIMO_API_KEY", "XIAOMI_MIMO_API_KEY"),
+        mimo_base_url=os.getenv("MIMO_BASE_URL", "https://api.xiaomimimo.com/v1").rstrip(
+            "/"
+        ),
+        mimo_vision_model=mimo_vision_model,
+        mimo_tts_model=mimo_tts_model,
+        mimo_tts_voice=os.getenv("MIMO_TTS_VOICE", "冰糖"),
         openai_api_key=_first_env(
             "OPENAI_API_KEY",
             "NEXT_OPENAI_API_KEY",
@@ -124,6 +167,8 @@ def get_settings() -> Settings:
         match_feed_uid=int(os.getenv("MATCH_FEED_UID", "234567")),
         token_expire_seconds=int(os.getenv("AGORA_TOKEN_EXPIRE_SECONDS", "3600")),
         commentary_interval_seconds=float(os.getenv("COMMENTARY_INTERVAL_SECONDS", "4.0")),
+        commentary_dev_test_feed=os.getenv("COMMENTARY_DEV_TEST_FEED", "false").lower()
+        in {"1", "true", "yes"},
         commentary_frame_sample_seconds=float(os.getenv("COMMENTARY_FRAME_SAMPLE_SECONDS", "0.55")),
         commentary_context_frames=int(os.getenv("COMMENTARY_CONTEXT_FRAMES", "4")),
         commentary_frame_width=int(os.getenv("COMMENTARY_FRAME_WIDTH", "960")),

@@ -5,7 +5,19 @@ source** for development. It is not played by the product UI — the script push
 it through Agora Media Gateway so the app and AI commentator receive it as live
 Agora RTC video.
 
-## No video is shipped (copyright)
+## Bundled dev clip (Mixkit, royalty-free)
+
+For quick AI commentary testing without hunting for footage:
+
+- **File:** `samples/soccer-aerial-mixkit-41372.mp4` (~23s, 1080p, aerial soccer match)
+- **Source:** [Mixkit #41372](https://mixkit.co/free-stock-video/soccer-match-on-a-grass-court-from-above-41372/) — [Mixkit License](https://mixkit.co/license/) (free commercial use)
+- **Default feed:** `pnpm run feed:local` picks the first `.mp4` in `samples/` (this file sorts before `test-feed.mp4`)
+
+```bash
+RTMP_INPUT=samples/soccer-aerial-mixkit-41372.mp4 pnpm run feed:local
+```
+
+## No broadcast footage is shipped (copyright)
 
 Broadcast match footage is copyrighted and cannot be redistributed, so **no
 source video is committed to this repo**. You need to supply your own football

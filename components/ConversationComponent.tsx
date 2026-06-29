@@ -439,7 +439,7 @@ export default function ConversationComponent({
         const ai = await AgoraVoiceAI.init({
           rtcEngine: client,
           rtmConfig: { rtmEngine: rtmClient },
-          renderMode: TranscriptHelperMode.TEXT,
+          renderMode: TranscriptHelperMode.CHUNK,
           enableLog: true,
         });
 
@@ -588,6 +588,15 @@ export default function ConversationComponent({
   const currentInProgressMessage = useMemo(() => {
     return getCurrentInProgressMessage(transcript);
   }, [transcript]);
+
+  const liveSubtitleZh = useMemo(() => {
+    const streaming = currentInProgressMessage?.text?.trim();
+    if (streaming) return streaming;
+    const agentMessages = messageList.filter(
+      (message) => String(message.uid) === agentUID,
+    );
+    return agentMessages.at(-1)?.text?.trim() ?? '';
+  }, [agentUID, currentInProgressMessage, messageList]);
 
   const handleProfileChange = useCallback(
     (profileId: CommentatorProfileId) => {
@@ -922,6 +931,13 @@ export default function ConversationComponent({
               <div className="absolute left-3 top-3 rounded-full border border-white/15 bg-black/70 px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-white">
                 {mediaStatusLabel}
               </div>
+              {liveSubtitleZh ? (
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/55 to-transparent px-4 pb-4 pt-10">
+                  <p className="text-center text-base font-medium leading-relaxed tracking-wide text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+                    {liveSubtitleZh}
+                  </p>
+                </div>
+              ) : null}
             </div>
             <div className="mt-3 flex flex-col gap-1 px-1 text-sm md:flex-row md:items-center md:justify-between">
               <div>
