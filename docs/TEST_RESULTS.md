@@ -207,8 +207,8 @@ RTMP_INPUT=samples/soccer-aerial-mixkit-41372.mp4 pnpm run feed:local
 
 | 优先级 | 项 | 说明 |
 |--------|-----|------|
-| P0 | LPK 打包 | `lzc-build.yml`、`lzc-manifest.yml`、`package.yml` |
-| P0 | 懒猫上架 | inject 免密、中文 UI、`lzc-deploy-params.yml` 引导 MiMo Key |
+| P0 | LPK 打包 | 规格见 [lazycat-second-dev/PRD.md](./lazycat-second-dev/PRD.md) |
+| P0 | 懒猫上架 | inject 免密、网盘 MP4 — [TEST_CASES](./lazycat-second-dev/TEST_CASES.md) |
 | P1 | Media Gateway | 正式 RTMP 推流替代 `feed:local` |
 | P2 | pytest in Docker | agent 镜像可选 dev stage 跑单测 |
 | P2 | 多轮解说稳定性 | 长会话 RPM / 去重策略调优 |

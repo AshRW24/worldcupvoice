@@ -36,4 +36,4 @@
 | 后端 MiMo 视觉 + TTS 代码 | ✅ M1 |
 | `docker-compose.yml` + `scripts/docker-up.sh` | ✅ |
 | 本地 Docker 运行指南 | ✅ [DOCKER.md](../DOCKER.md) |
-| LPK 三件套 | 🔲 下一阶段 |
+| LPK 三件套 | 🔲 见 [lazycat-second-dev](../lazycat-second-dev/README.md) |
